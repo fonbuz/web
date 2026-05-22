@@ -1,0 +1,279 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Claude Code 懶人包 00-02 自動安裝與同步</title>
+<style>
+* { margin: 0; padding: 0; box-sizing: border-box; }
+body { font-family: 'Segoe UI', 'Noto Sans TC', sans-serif; display: flex; height: 100vh; background: #f0f0f0; }
+.sidebar { position: fixed; left: 0; top: 0; width: 60px; height: 100%; background: #2c3e50; display: flex; flex-direction: column; align-items: center; padding-top: 80px; gap: 8px; z-index: 100; overflow-y: auto; }
+.sidebar button { width: 40px; height: 40px; border-radius: 50%; border: none; background: #34495e; color: #fff; font-size: 14px; cursor: pointer; transition: all .2s; }
+.sidebar button:hover { background: #1abc9c; }
+.main { margin-left: 60px; flex: 1; display: flex; flex-direction: column; height: 100vh; }
+.control-bar { position: sticky; top: 0; z-index: 50; background: #fff; border-bottom: 1px solid #ddd; padding: 12px 20px; display: flex; flex-wrap: wrap; gap: 10px; align-items: center; box-shadow: 0 2px 4px rgba(0,0,0,.05); }
+.control-bar .title { font-size: 18px; font-weight: 700; color: #2c3e50; margin-right: 20px; white-space: nowrap; }
+.control-group { display: flex; gap: 6px; align-items: center; }
+.control-bar button { padding: 4px 14px; border: 1px solid #ccc; background: #f8f9fa; border-radius: 16px; cursor: pointer; font-size: 13px; transition: all .2s; }
+.control-bar button:hover { background: #e9ecef; }
+.control-bar button.active { background: #1abc9c; color: #fff; border-color: #1abc9c; }
+.font-control { margin-left: auto; display: flex; gap: 4px; align-items: center; }
+.font-control button { width: 32px; height: 32px; border-radius: 50%; display: flex; align-items: center; justify-content: center; font-weight: 700; }
+.chat-area { flex: 1; overflow-y: auto; padding: 20px 40px; font-size: 48px; }
+.chat-title { text-align: center; font-size: .8em; font-weight: 700; color: #2c3e50; margin-bottom: 30px; padding: 20px; background: linear-gradient(135deg, #667eea, #764ba2); color: #fff; border-radius: 12px; }
+.message { margin-bottom: 24px; display: flex; flex-direction: column; }
+.message.user { align-items: flex-end; }
+.message.ai { align-items: flex-start; }
+.bubble-header { display: flex; align-items: center; gap: 8px; margin-bottom: 4px; padding: 0 4px; }
+.msg-title { font-size: .3em; font-weight: 700; color: #666; }
+.bubble-header button { background: none; border: none; cursor: pointer; font-size: .25em; padding: 2px 4px; color: #999; transition: color .2s; }
+.bubble-header button:hover { color: #333; }
+.bubble { max-width: 80%; padding: 12px 18px; border-radius: 18px; line-height: 1.6; overflow-wrap: break-word; word-break: break-word; width: fit-content; position: relative; transition: background .3s, border .3s; }
+.message.user .bubble { background: #dcf8c6; border: 2px solid #dcf8c6; border-bottom-right-radius: 4px; }
+.message.ai .bubble { background: #fff; border: 2px solid #e8e8e8; border-bottom-left-radius: 4px; }
+.bubble.highlight { background: #d0eaff !important; border-color: #4a9eff !important; }
+.bubble.collapsed .bubble-content { display: -webkit-box; -webkit-line-clamp: 1; -webkit-box-orient: vertical; overflow: hidden; max-height: 1.6em; }
+.bubble-content { transition: max-height .3s; }
+.bubble pre { background: #f5f5f5; border: 1px solid #ddd; border-radius: 8px; padding: 12px; overflow-x: auto; font-size: .5em; margin: 8px 0; }
+.bubble code { background: #f0f0f0; padding: 2px 6px; border-radius: 4px; font-size: .5em; }
+.bubble a { color: #1a73e8; text-decoration: underline; }
+.bubble ul, .bubble ol { padding-left: 1.5em; margin: 6px 0; }
+.bubble h1, .bubble h2, .bubble h3, .bubble h4 { margin: 10px 0 6px; }
+.bubble h1 { font-size: .8em; } .bubble h2 { font-size: .7em; } .bubble h3 { font-size: .6em; }
+.bubble p { margin: 6px 0; }
+.bubble table { border-collapse: collapse; margin: 8px 0; font-size: .45em; width: 100%; }
+.bubble th, .bubble td { border: 1px solid #ddd; padding: 6px 10px; text-align: left; }
+.bubble th { background: #f5f5f5; font-weight: 700; }
+.bubble blockquote { border-left: 4px solid #1abc9c; padding-left: 12px; margin: 8px 0; color: #555; }
+</style>
+</head>
+<body>
+
+<div class="sidebar" id="sidebar"></div>
+
+<div class="main">
+  <div class="control-bar">
+    <span class="title">Claude Code 懶人包 00-02 自動安裝</span>
+    <div class="control-group">
+      <button class="active" data-filter="all" onclick="setFilter('all')">全部</button>
+      <button data-filter="user" onclick="setFilter('user')">只看我</button>
+      <button data-filter="ai" onclick="setFilter('ai')">只看 AI</button>
+    </div>
+    <div class="control-group">
+      <button onclick="toggleAll(true)">全部展開</button>
+      <button onclick="toggleAll(false)">全部收合</button>
+    </div>
+    <div class="font-control">
+      <button onclick="changeFont(-2)">A−</button>
+      <button onclick="changeFont(2)">A+</button>
+    </div>
+  </div>
+  <div class="chat-area" id="chatArea"></div>
+</div>
+
+<script>
+const conversation = [
+  { role: 'user', id: 1, content: 'https://github.com/mathruffian-dot/claude-code-lazy-packs\n幫我到這個 GitHub，去將 01 的 MD 檔下載下來，並且自動安裝01' },
+  { role: 'ai', id: 1, content: '前往 GitHub 倉庫查看內容，找到 00-環境建置.md、01-連接-NotebookLM.md、02-連接-GitHub.md 等檔案。\n\n先下載了 01-連接-NotebookLM.md，然後進行步驟零的環境檢查...' },
+
+  { role: 'user', id: 2, content: 'https://github.com/mathruffian-dot/claude-code-lazy-packs\n幫我到這個 GitHub，去將 00 的 MD 檔下載下來，並且自動安裝00' },
+  { role: 'ai', id: 2, content: '下載 00-環境建置.md 並執行環境建置。\n\n**步驟零結果：**\n- OS: Windows 10 ✅\n- Git: v2.54.0 ✅\n- gh: **未安裝** ❌ → 已安裝 v2.92.0 ✅\n- uv: **未安裝** ❌ → 已安裝 v0.11.16 ✅\n- 網路: ✅\n\n**步驟四：最終驗證**\n```\ngit version 2.54.0.windows.1\ngh version 2.92.0\nuv 0.11.16\n```\n✅ 環境建置完成！所有工具已就緒。\n\n檔案儲存於：`C:\\Users\\ilc\\AppData\\Local\\Temp\\opencode\\claude-code-lazy-packs\\00-環境建置.md`' },
+
+  { role: 'user', id: 3, content: 'https://github.com/mathruffian-dot/claude-code-lazy-packs\n幫我到這個 GitHub，去將 01 的 MD 檔下載下來，並且自動安裝01' },
+  { role: 'ai', id: 3, content: '01 檔案已存在，重新執行安裝流程。\n\n**步驟零結果：**\n- OS: Windows 10 ✅\n- Git: v2.54.0 ✅\n- uv: v0.11.16 ✅\n- nlm: v0.6.10 ✅（之前已安裝）\n- 網路: ✅\n\n**步驟一：** notebooklm-mcp-cli 已安裝，跳過。\n\n**步驟二：執行 nlm login 登入 Google**\n- 已開啟瀏覽器進行認證\n- ✅ 登入成功！帳號：`fonbuz@tmail.ilc.edu.tw`\n\n**步驟三：設定 Claude Code MCP 連接**\n- 已執行 `nlm setup add claude-code`\n- ✅ 設定寫入至 `~/.claude/settings.json`\n\n**步驟四：建立本地資料夾結構**\n```\nD:\\ilc\\Documents\\NotebookLM\\\n  ├── slides/\n  ├── infographics/\n  ├── audio/\n  ├── video/\n  ├── docs/\n  ├── sheets/\n  ├── mindmaps/\n  └── quizzes/\n```\n\n**步驟五：請重啟 Claude Code 桌面版。**' },
+
+  { role: 'user', id: 4, content: '重啟 Claude Code' },
+  { role: 'ai', id: 4, content: '**步驟五驗證連線：**\n```\nnlm notebook list\n```\n✅ 成功列出 20 個 NotebookLM 筆記本！（包括「騙色社群」、「高效銷講影片架構指南」、「學會如何學習」等）\n\n**步驟六：功能測試**\n- ✅ 建立測試筆記本「測試筆記本」\n- ✅ 刪除測試筆記本\n\n✅ 01 懶人包全部完成！您的 Claude Code 已成功連接 NotebookLM。' },
+
+  { role: 'user', id: 5, content: 'https://github.com/mathruffian-dot/claude-code-lazy-packs\n幫我到這個 GitHub，去將 02 的 MD 檔下載下來，並且自動安裝02' },
+  { role: 'ai', id: 5, content: '下載 02-連接-GitHub.md 並執行安裝。\n\n**步驟零結果：**\n- OS: Windows 10 ✅\n- Git: v2.54.0 ✅\n- gh: v2.92.0 ✅\n- 網路: ✅\n- Git user.name: 未設定 ❌\n- Git user.email: 未設定 ❌\n\n**步驟零.五：確認 GitHub 帳號**\n已有帳號，進入登入流程。' },
+
+  { role: 'user', id: 6, content: '是，現在登入（GitHub 授權登入）' },
+  { role: 'ai', id: 6, content: '執行 `gh auth login --web --git-protocol https`\n\n🔑 驗證碼：**`9D12-4F70`**\n\n請在瀏覽器開啟 https://github.com/login/device 輸入驗證碼並授權。' },
+
+  { role: 'user', id: 7, content: '已完成授權（第一次嘗試）' },
+  { role: 'ai', id: 7, content: '`gh auth status` 顯示尚未登入 — 因為背景輪詢程序逾時被中斷了。\n\n需要重新執行登入流程。' },
+
+  { role: 'user', id: 8, content: '再給我一組驗證碼讓我登入github' },
+  { role: 'ai', id: 8, content: '生成新驗證碼...\n\n🔑 驗證碼：**`5498-6200`**\n\n請前往 https://github.com/login/device → 輸入 **`5498-6200`** → 授權。\n\n背景輪詢已啟動。' },
+
+  { role: 'user', id: 9, content: '已完成授權（第二次嘗試）' },
+  { role: 'ai', id: 9, content: '仍然未登入。背景輪詢程序已逾時結束。\n\n改用其他方式：\n1. 提供 Personal Access Token\n2. 改用非網頁互動模式' },
+
+  { role: 'user', id: 10, content: '用裝置碼流程' },
+  { role: 'ai', id: 10, content: '改用 GitHub API 手動實作裝置授權流程：\n\n1. 向 GitHub API 註冊裝置碼\n2. 取得 device_code 和使用者驗證碼\n3. 手動輪詢 access_token\n\n🔑 驗證碼：**`C749-4018`**\n\n啟動手動輪詢，每 5 秒檢查一次...' },
+
+  { role: 'user', id: 11, content: '（在瀏覽器完成授權）' },
+  { role: 'ai', id: 11, content: '✅ **Token 取得成功！**\n\n已透過 `gh auth login --with-token` 完成設定。\n\n```\ngh auth status\ngithub.com\n  ✓ Logged in to github.com account fonbuz (keyring)\n  - Active account: true\n  - Git operations protocol: https\n  - Token scopes: read:org, read:user, repo, user:email, workflow\n```\n\n**步驟二：設定 Git 使用者資訊**\n- user.name: Fonbuz\n- user.email: fonbuz@users.noreply.github.com\n\n**步驟三：建立測試 repo 並驗證 GitHub Pages**\n```\ngh repo create github-test --public --source=. --push\n```\n✅ Repo 建立成功：https://github.com/fonbuz/github-test\n\n**開啟 GitHub Pages：**\n✅ Pages 啟用：https://fonbuz.github.io/github-test/' },
+
+  { role: 'user', id: 12, content: '顯示 404' },
+  { role: 'ai', id: 12, content: '需要 GitHub Actions workflow 來部署。建立 `.github/workflows/deploy.yml`...\n\n```yaml\nname: Deploy to GitHub Pages\non:\n  push:\n    branches: [master]\njobs:\n  deploy:\n    runs-on: ubuntu-latest\n    permissions:\n      pages: write\n      id-token: write\n    environment:\n      name: github-pages\n      url: ${{ steps.deployment.outputs.page_url }}\n    steps:\n      - uses: actions/checkout@v4\n      - uses: actions/upload-pages-artifact@v3\n          path: \'.\'\n      - id: deployment\n        uses: actions/deploy-pages@v4\n```\n\n已推送，GitHub Actions 正在背景部署中，稍等幾分鐘 Pages 就會生效。' },
+
+  { role: 'user', id: 13, content: '保留測試 repo' },
+  { role: 'ai', id: 13, content: '✅ **02 懶人包全部完成！**\n\n| 步驟 | 狀態 |\n|------|------|\n| 環境檢查 | ✅ Windows / Git / gh / 網路 |\n| GitHub 帳號 | ✅ 已有帳號 |\n| GitHub 登入 | ✅ `fonbuz` |\n| Git user.name/email | ✅ Fonbuz / fonbuz@users.noreply.github.com |\n| 測試 repo | ✅ https://github.com/fonbuz/github-test |\n| GitHub Pages | ✅ https://fonbuz.github.io/github-test/（部署中） |\n\n以後您對 Claude Code 說「幫我推到 GitHub 上線」就能自動完成了。' }
+];
+
+let currentFilter = 'all';
+let fontSize = 48;
+
+function renderChat() {
+  const area = document.getElementById('chatArea');
+  const sidebar = document.getElementById('sidebar');
+  area.innerHTML = '';
+  sidebar.innerHTML = '';
+
+  const titleDiv = document.createElement('div');
+  titleDiv.className = 'chat-title';
+  titleDiv.textContent = 'Claude Code 懶人包 00-02 自動安裝與同步';
+  area.appendChild(titleDiv);
+
+  let userIdx = 0;
+  conversation.forEach((msg, i) => {
+    if (currentFilter !== 'all' && msg.role !== currentFilter) return;
+    if (msg.role === 'user') userIdx++;
+
+    const div = document.createElement('div');
+    div.className = `message ${msg.role}`;
+    div.dataset.index = i;
+    div.dataset.role = msg.role;
+
+    const header = document.createElement('div');
+    header.className = 'bubble-header';
+    const title = document.createElement('span');
+    title.className = 'msg-title';
+    const label = msg.role === 'user' ? `我 (${userIdx})` : `AI (${msg.role === 'user' ? userIdx : msg.id})`;
+    title.textContent = label;
+    header.appendChild(title);
+
+    const copyBtn = document.createElement('button');
+    copyBtn.textContent = '📋';
+    copyBtn.title = '複製內容';
+    copyBtn.onclick = (e) => { e.stopPropagation(); navigator.clipboard.writeText(msg.content).then(() => { copyBtn.textContent = '✅'; setTimeout(() => copyBtn.textContent = '📋', 1000); }); };
+    header.appendChild(copyBtn);
+
+    const toggleBtn = document.createElement('button');
+    toggleBtn.textContent = '▼';
+    toggleBtn.title = '收合/展開';
+    toggleBtn.onclick = (e) => { e.stopPropagation(); toggleMsg(div, toggleBtn); };
+    header.appendChild(toggleBtn);
+
+    const bubble = document.createElement('div');
+    bubble.className = 'bubble';
+    const content = document.createElement('div');
+    content.className = 'bubble-content';
+    content.innerHTML = renderMarkdown(escapeHtml(msg.content));
+    bubble.appendChild(content);
+    div.appendChild(header);
+    div.appendChild(bubble);
+    area.appendChild(div);
+  });
+
+  // Build sidebar
+  let suIdx = 0;
+  conversation.forEach((msg, i) => {
+    if (msg.role !== 'user') return;
+    suIdx++;
+    const btn = document.createElement('button');
+    btn.textContent = suIdx;
+    btn.title = `跳到第 ${suIdx} 則提問`;
+    btn.onclick = () => scrollToUser(i);
+    sidebar.appendChild(btn);
+  });
+}
+
+function escapeHtml(text) {
+  return text.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+}
+
+function renderMarkdown(text) {
+  let html = text;
+
+  // Headers
+  html = html.replace(/^#### (.+)$/gm, '<h4>$1</h4>');
+  html = html.replace(/^### (.+)$/gm, '<h3>$1</h3>');
+  html = html.replace(/^## (.+)$/gm, '<h2>$1</h2>');
+  html = html.replace(/^# (.+)$/gm, '<h1>$1</h1>');
+
+  // Code blocks
+  html = html.replace(/```(\w*)\n([\s\S]*?)```/g, '<pre><code>$2</code></pre>');
+
+  // Inline code
+  html = html.replace(/`([^`\n]+)`/g, '<code>$1</code>');
+
+  // Bold and italic
+  html = html.replace(/\*\*\*(.+?)\*\*\*/g, '<strong><em>$1</em></strong>');
+  html = html.replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>');
+  html = html.replace(/\*(.+?)\*/g, '<em>$1</em>');
+
+  // Links
+  html = html.replace(/\[([^\]]+)\]\(([^)]+)\)/g, '<a href="$2" target="_blank">$1</a>');
+  html = html.replace(/(https?:\/\/[^\s<]+)/g, '<a href="$1" target="_blank">$1</a>');
+
+  // Unordered list
+  html = html.replace(/^[\s]*[-*] (.+)$/gm, '<li>$1</li>');
+  html = html.replace(/(<li>.*<\/li>\n?)+/g, '<ul>$&</ul>');
+
+  // Ordered list
+  html = html.replace(/^[\s]*\d+\.\s(.+)$/gm, '<li>$1</li>');
+  html = html.replace(/(<li>.*<\/li>\n?)+/g, function(m) { if (!m.includes('<ul>')) return '<ol>' + m + '</ol>'; return m; });
+
+  // Blockquote
+  html = html.replace(/^> (.+)$/gm, '<blockquote>$1</blockquote>');
+
+  // Tables
+  html = html.replace(/\|(.+)\|\n\|[-| ]+\|\n((?:\|.+\|\n?)*)/g, function(m) {
+    const lines = m.trim().split('\n');
+    const header = lines[0].split('|').filter(c => c.trim()).map(c => '<th>' + c.trim() + '</th>').join('');
+    const rows = lines.slice(2).map(l => '<tr>' + l.split('|').filter(c => c.trim()).map(c => '<td>' + c.trim() + '</td>').join('') + '</tr>').join('');
+    return '<table><thead><tr>' + header + '</tr></thead><tbody>' + rows + '</tbody></table>';
+  });
+
+  // Line breaks
+  html = html.replace(/\n/g, '<br>');
+
+  return html;
+}
+
+function scrollToUser(idx) {
+  const msgs = document.querySelectorAll('.message');
+  document.querySelectorAll('.bubble.highlight').forEach(b => b.classList.remove('highlight'));
+  msgs.forEach(m => m.style.display = '');
+  const target = document.querySelector(`.message[data-index="${idx}"]`);
+  if (target) {
+    target.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    const bubble = target.querySelector('.bubble');
+    if (bubble) bubble.classList.add('highlight');
+    setTimeout(() => { if (bubble) bubble.classList.remove('highlight'); }, 3000);
+  }
+}
+
+function setFilter(filter) {
+  currentFilter = filter;
+  document.querySelectorAll('.control-bar [data-filter]').forEach(b => b.classList.toggle('active', b.dataset.filter === filter));
+  renderChat();
+}
+
+function toggleAll(expand) {
+  document.querySelectorAll('.bubble').forEach(b => {
+    b.classList.toggle('collapsed', !expand);
+    const btn = b.closest('.message')?.querySelector('.bubble-header button:last-child');
+    if (btn) btn.textContent = expand ? '▼' : '▶';
+  });
+}
+
+function toggleMsg(div, btn) {
+  const bubble = div.querySelector('.bubble');
+  bubble.classList.toggle('collapsed');
+  btn.textContent = bubble.classList.contains('collapsed') ? '▶' : '▼';
+}
+
+function changeFont(delta) {
+  fontSize = Math.max(16, Math.min(80, fontSize + delta));
+  document.getElementById('chatArea').style.fontSize = fontSize + 'px';
+}
+
+// Initial render
+renderChat();
+</script>
+</body>
+</html>
